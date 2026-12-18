@@ -16,11 +16,13 @@ Las pruebas corren en dos compañías (ver ``TestPosSessionAccountingBase``):
 En las dos la tercera moneda es EUR.
 """
 
+from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
+from odoo.tools.misc import formatLang
 
 from .test_pos_session_accounting_common import TestPosSessionAccountingBase
 
@@ -246,6 +248,36 @@ class TestPosTenderCurrency(TestPosSessionAccountingBase):
         self.assertAlmostEqual(rates["foreign_rate"], self.EUR_RATE, places=6)
         self.assertAlmostEqual(rates["foreign_inverse_rate"], 1 / self.EUR_RATE, places=9)
 
+    def test_tender_rates_keep_the_day_of_the_session(self):
+        """Ticket 16351: la sesión se abrió ayer (EUR a 1,10) y hoy el EUR está
+        a 1,16: la caja sigue con las tasas de cobro del día de la sesión."""
+        session = self._new_session()
+        session.set_opening_control(0, "")
+        yesterday = session.foreign_rate_date - timedelta(days=1)
+        Rate = self.env["res.currency.rate"]
+        for currency, rate in ((self.eur, 1 / 1.10), (self.foreign_currency, self.FOREIGN_RATE_OF_DAY)):
+            Rate.create(
+                {"name": yesterday, "currency_id": currency.id, "company_id": self.company.id, "rate": rate}
+            )
+        session.foreign_rate_date = yesterday  # abierta ayer
+        self.usd_config.invalidate_recordset(["foreign_rate", "foreign_inverse_rate", "tender_currency_rates"])
+        rates = self.usd_config.tender_currency_rates[str(self.eur.id)]
+        self.assertAlmostEqual(rates["foreign_rate"], 1.10, places=6)
+
+    def test_opening_detects_an_outdated_tender_rate(self):
+        """Ticket 16351: el navegador tiene la tasa de cobro del EUR de una carga
+        anterior: la caja no abre con ella."""
+        session = self._new_session()
+        eur_key = str(self.eur.id)
+        loaded = {
+            "foreign_inverse_rate": self.usd_config.foreign_inverse_rate,
+            "currencies": {},
+            "tender_currency_rates": {eur_key: {"foreign_inverse_rate": 1 / 1.10}},
+        }
+        self.assertEqual(session.check_opening_rate(loaded)["status"], "outdated")
+        loaded["tender_currency_rates"] = self.usd_config.tender_currency_rates
+        self.assertEqual(session.check_opening_rate(loaded), {"status": "ok"})
+
     def test_rates_are_the_ones_of_the_company_of_the_pos(self):
         """``compute_rate`` busca las tasas de ``env.company``: el compute las
         pide con la compañía de la caja, sin depender de la compañía activa del
@@ -316,8 +348,9 @@ class TestPosTenderCurrency(TestPosSessionAccountingBase):
                 self.split_bank_method.tender_currency_id = currency
 
     def test_tender_currency_is_not_compatible_with_foreign_currency_flag(self):
-        with self.assertRaises(ValidationError):
-            self.split_bank_method.write({"is_foreign_currency": True, "tender_currency_id": self.eur.id})
+        with self.assertRaises(ValidationError) as raised:
+            self.eur_method.is_foreign_currency = True
+        self.assertIn("cannot be a foreign currency method", str(raised.exception))
 
     def test_cross_journal_must_be_in_the_tender_currency(self):
         self.assertNotEqual(self.bank_journal.currency_id, self.eur)
@@ -416,6 +449,39 @@ class TestPosTenderCurrency(TestPosSessionAccountingBase):
         rates = self.env["pos.order"].get_refund_tender_rates(order.ids)
         self.assertAlmostEqual(rates[self.eur.id], self.eur_100_local / 100.0, places=9)
         self.assertEqual(self.env["pos.order"].get_refund_tender_rates([]), {})
+
+    def test_payments_origin_returns_the_collected_euros(self):
+        """«View Payments Origin» muestra lo cobrado en € y no solo el alterno:
+        el RPC del popup devuelve ``tender_amount`` y ``tender_currency_id`` del
+        pago, que usa su etiqueta. Con solo el alterno, el cajero tecleaba los $
+        como euros en el reembolso (tarea 88776)."""
+        session = self._new_session()
+        sale = self._paid_eur_sale(session, self.eur_100_local, 80.0, "OL/EUR/ORIGIN")
+
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+
+        self.assertEqual(values["amount"], self.eur_100_local)
+        self.assertEqual(values["tender_amount"], 80.0)
+        self.assertEqual(values["tender_currency_id"][0], self.eur.id)
+
+    def test_payments_origin_returns_the_name_before_the_amount(self):
+        """La etiqueta de «View Payments Origin» separa la referencia del pago
+        del monto local para poner primero lo cobrado en € (ticket 16941):
+        cuenta con que el RPC devuelva ``name`` y un ``display_name`` que
+        empieza por él. Sin referencia, ``display_name`` es solo el monto."""
+        session = self._new_session()
+        sale = self._paid_eur_sale(session, self.eur_100_local, 80.0, "OL/EUR/REF")
+        payment = sale.payment_ids
+        amount = formatLang(self.env, payment.amount, currency_obj=payment.currency_id)
+
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+        self.assertFalse(values["name"])
+        self.assertEqual(values["display_name"], amount)
+
+        payment.name = "REF 203"
+        [values] = self.env["pos.order"].get_payments_order_refund(sale.ids)
+        self.assertEqual(values["name"], "REF 203")
+        self.assertEqual(values["display_name"], f"REF 203 {amount}")
 
     def _sync_payload(self, session, uuid, payments):
         local = self.eur_100_local + self.eur_50_local

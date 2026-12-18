@@ -166,7 +166,9 @@ class MinimalPatchStackTest(unittest.TestCase):
             self.assertNotIn("amount_total']", source, path)
         self.assertNotIn("datetime.today()", self.source("l10n_ve_accountant/wizard/invoices_details.py"))
         compute = self.source("l10n_ve_accountant/models/account_move.py").split("def _compute_detailed_amounts", 1)[1].split("\n    def ", 1)[0]
-        self.assertNotIn("tax_totals.get(", compute)
+        # Upstream #16382 reads Odoo 19 keys with .get(); only the pre-19 ones silently gave 0.
+        for old_key in ("amount_total", "amount_untaxed"):
+            self.assertNotIn(f'tax_totals.get("{old_key}"', compute)
         self.assertNotIn("return", compute)
         self.assertNotIn("self.currency_id", compute)
 

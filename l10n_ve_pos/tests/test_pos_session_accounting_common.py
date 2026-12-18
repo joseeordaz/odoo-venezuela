@@ -13,6 +13,17 @@ Doc:   ``.../specs/pos-odoo19-session-accounting/key-map.md``
 
 from odoo import Command, fields
 from odoo.tests import TransactionCase
+from odoo.tools import SQL
+
+
+def mark_legacy_foreign_currency(methods):
+    """Simulate methods saved before journals became mandatory."""
+    methods.flush_recordset(["is_foreign_currency"])
+    methods.env.cr.execute(
+        SQL("UPDATE pos_payment_method SET is_foreign_currency = TRUE WHERE id IN %s", tuple(methods.ids))
+    )
+    methods.invalidate_recordset(["is_foreign_currency"])
+    methods.modified(["is_foreign_currency"])
 
 
 class TestPosSessionAccountingBase(TransactionCase):
@@ -55,6 +66,15 @@ class TestPosSessionAccountingBase(TransactionCase):
     # (the real setup, a company in Bs with USD as foreign currency).
     company_currency_name = "USD"
     foreign_currency_name = "VEF"
+    # Whether the journals and the POS config work in the alternate currency
+    # (default) or in the company currency (a company in Bs, as in production).
+    sales_in_foreign = True
+
+    @classmethod
+    def _journal_currency_id(cls):
+        """Currency of the journals and the POS config: the alternate one, or
+        none (the company currency) when ``sales_in_foreign`` is off."""
+        return cls.foreign_currency.id if cls.sales_in_foreign else False
 
     @classmethod
     def _get_fixture_currency(cls, name):
@@ -180,7 +200,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "cash",
                 "code": "CSC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_cash.id,
             }
         )
@@ -190,7 +210,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "cash",
                 "code": "SCC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_cash.id,
             }
         )
@@ -203,7 +223,6 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "journal_id": cls.cash_journal.id,
             }
         )
-        cls.combined_cash_method.write({"is_foreign_currency": True})
         cls.split_cash_method = cls.env["pos.payment.method"].create(
             {
                 "name": "C Split Cash",
@@ -213,7 +232,6 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "journal_id": cls.split_cash_journal.id,
             }
         )
-        cls.split_cash_method.write({"is_foreign_currency": True})
 
         # --- Bank journal (C2 split + combine) ---
         # A bank journal in Odoo 19 must have BOTH inbound and outbound
@@ -228,7 +246,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "bank",
                 "code": "BJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "default_account_id": cls.account_bank.id,
                 "inbound_payment_method_line_ids": [
                     (
@@ -262,7 +280,6 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "outstanding_account_id": cls.account_bank.id,
             }
         )
-        cls.combined_bank_method.write({"is_foreign_currency": True})
         cls.split_bank_method = cls.env["pos.payment.method"].create(
             {
                 "name": "C Split Bank",
@@ -273,7 +290,9 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "outstanding_account_id": cls.account_bank.id,
             }
         )
-        cls.split_bank_method.write({"is_foreign_currency": True})
+        mark_legacy_foreign_currency(
+            cls.combined_cash_method | cls.split_cash_method | cls.combined_bank_method | cls.split_bank_method
+        )
 
         # --- Tax + product (needed for any order) ---
         cls.tax_group = cls.env["account.tax.group"].create(
@@ -346,7 +365,7 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "sale",
                 "code": "SJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
             }
         )
         cls.invoice_journal = cls.env["account.journal"].create(
@@ -355,14 +374,14 @@ class TestPosSessionAccountingBase(TransactionCase):
                 "type": "sale",
                 "code": "IJC",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
             }
         )
         cls.config = cls.env["pos.config"].create(
             {
                 "name": "C Config",
                 "company_id": cls.company.id,
-                "currency_id": cls.foreign_currency.id,
+                "currency_id": cls._journal_currency_id(),
                 "journal_id": cls.sale_journal.id,
                 "invoice_journal_id": cls.invoice_journal.id,
                 "payment_method_ids": [
