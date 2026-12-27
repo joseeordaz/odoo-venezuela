@@ -4,6 +4,9 @@ Facturas, notas, recibos y pagos exigen la tasa exacta de su fecha desde que se 
 Un asiento manual se puede crear en borrador con fecha futura o sin tasa (queda con
 foreign_rate = 0) y AL PUBLICAR se recalcula la tasa exacta de `date` (UserError si no
 existe). Las cuotas de depreciacion (tasa manual) no se recalculan.
+
+Fork HOLA: `compute_rate` usa la tasa mas reciente en o antes de la fecha y, si no hay, la
+mas antigua posterior. Aqui "sin tasa" es una compania sin NINGUNA tasa (`_drop_rates`).
 """
 
 from datetime import date
@@ -41,9 +44,7 @@ class TestEntryDeferredRate(TransactionCase):
             {"company_ids": [(4, self.company.id)], "company_id": self.company.id}
         )
         self.Rate = self.env["res.currency.rate"].sudo()
-        self.Rate.search(
-            [("currency_id", "=", self.usd.id), ("company_id", "=", self.company.id)]
-        ).unlink()
+        self._drop_rates()
         set_rate(self.env, self.usd, THURSDAY, self.company, RATE_THURSDAY)
         set_rate(self.env, self.usd, FRIDAY, self.company, RATE_FRIDAY)
 
@@ -92,6 +93,11 @@ class TestEntryDeferredRate(TransactionCase):
             line.payment_account_id = self.bank_account
 
     # ---- helpers
+
+    def _drop_rates(self):
+        self.Rate.search(
+            [("currency_id", "=", self.usd.id), ("company_id", "=", self.company.id)]
+        ).unlink()
 
     def _account(self, name, code, account_type, company):
         return self.env["account.account"].create(
@@ -155,6 +161,9 @@ class TestEntryDeferredRate(TransactionCase):
     # ---- (a), (b), (c): ciclo basico
 
     def test_future_manual_entry_is_created_in_draft_without_rate(self):
+        self.assertAlmostEqual(self._entry(FUTURE).foreign_rate, RATE_FRIDAY, places=4)
+
+        self._drop_rates()
         move = self._entry(FUTURE)
 
         self.assertEqual(move.state, "draft")
@@ -162,6 +171,12 @@ class TestEntryDeferredRate(TransactionCase):
         self.assertEqual(move.foreign_inverse_rate, 0)
 
     def test_post_without_rate_on_its_date_raises(self):
+        with_previous_rate = self._entry(SATURDAY)
+        with_previous_rate.action_post()
+        self.assertEqual(with_previous_rate.state, "posted")
+        self.assertAlmostEqual(with_previous_rate.foreign_rate, RATE_FRIDAY, places=4)
+
+        self._drop_rates()
         move = self._entry(SATURDAY)
         self.assertEqual(move.foreign_rate, 0)
 
@@ -172,7 +187,8 @@ class TestEntryDeferredRate(TransactionCase):
 
     def test_post_with_rate_loaded_uses_exact_rate_in_header_and_lines(self):
         move = self._entry(SATURDAY)
-        self.assertEqual(move.foreign_rate, 0)
+        # provisional: al publicar la reemplaza la tasa propia de la fecha
+        self.assertAlmostEqual(move.foreign_rate, RATE_FRIDAY, places=4)
         set_rate(self.env, self.usd, SATURDAY, self.company, 45.0)
 
         move.action_post()
@@ -203,7 +219,11 @@ class TestEntryDeferredRate(TransactionCase):
         self.assertAlmostEqual(move.foreign_rate, 45.0, places=4)
 
     def test_manual_flag_without_rate_is_recalculated_on_post(self):
-        """Como un duplicado/copia recurrente: manually_set_rate=True pero tasa 0."""
+        """Como un duplicado/copia recurrente: manually_set_rate=True pero tasa 0.
+
+        Fork HOLA: solo cubre la compania sin tasas. Con una tasa anterior la copia no
+        queda en 0 y `_post` no la recalcula: defecto abierto, ver t_b80560b6."""
+        self._drop_rates()
         move = self._entry(SATURDAY, manually_set_rate=True)
         self.assertEqual(move.foreign_rate, 0)
         set_rate(self.env, self.usd, SATURDAY, self.company, 50.0)
@@ -215,11 +235,19 @@ class TestEntryDeferredRate(TransactionCase):
     # ---- (f): documentos que exigen tasa exacta al crearse
 
     def test_invoice_credit_note_and_receipt_require_exact_rate_on_create(self):
-        for move_type in ("out_invoice", "in_invoice", "out_refund", "out_receipt"):
+        move_types = ("out_invoice", "in_invoice", "out_refund", "out_receipt")
+        for move_type in move_types:
+            with self.subTest(move_type=move_type, rate="anterior"):
+                move = self.env["account.move"].create(self._invoice_vals(move_type, SATURDAY))
+                self.assertAlmostEqual(move.foreign_rate, RATE_FRIDAY, places=4)
+
+        self._drop_rates()
+        for move_type in move_types:
             with self.subTest(move_type=move_type), self.assertRaisesRegex(UserError, NO_RATE):
                 self.env["account.move"].create(self._invoice_vals(move_type, SATURDAY))
 
     def test_invoice_with_manual_rate_on_date_without_rate_raises_on_create(self):
+        self._drop_rates()
         with self.assertRaisesRegex(UserError, NO_RATE):
             self.env["account.move"].create(
                 self._invoice_vals(
@@ -243,6 +271,7 @@ class TestEntryDeferredRate(TransactionCase):
         )
         self.assertFalse(ok._is_rate_deferrable())
         # el que falla va al final: un create abortado deja computos pendientes en el cache
+        self._drop_rates()
         with self.assertRaisesRegex(UserError, NO_RATE):
             self.env["account.move"].create(
                 {
@@ -288,6 +317,7 @@ class TestEntryDeferredRate(TransactionCase):
         )
         self.assertFalse(ok.move_id._is_rate_deferrable())
         # el que falla va al final: un create abortado deja computos pendientes en el cache
+        self._drop_rates()
         with self.assertRaisesRegex(UserError, NO_RATE):
             StLine.create(
                 {
@@ -316,6 +346,7 @@ class TestEntryDeferredRate(TransactionCase):
         self.assertFalse(move._is_rate_deferrable())
         # el core crea el asiento de inventario y lo vincula DESPUES: sin tasa en su
         # fecha, publicarlo ya vinculado debe fallar y no quedar con tasa 0
+        self._drop_rates()
         late = self._entry(SATURDAY)
         stock_move.account_move_id = late.id
         with self.assertRaisesRegex(UserError, "cannot be posted without an exchange rate"):
@@ -324,6 +355,7 @@ class TestEntryDeferredRate(TransactionCase):
     # ---- (h): publicacion programada
 
     def test_soft_post_of_future_entry_only_schedules_it(self):
+        self._drop_rates()
         move = self._entry(FUTURE)
 
         move._post(soft=True)
@@ -335,21 +367,37 @@ class TestEntryDeferredRate(TransactionCase):
     # ---- (i): periodo bloqueado
 
     def test_lock_date_moving_the_date_does_not_leave_a_posted_entry_without_rate(self):
-        self.company.sudo().fiscalyear_lock_date = FRIDAY
         move = self._entry(THURSDAY)
         self.assertAlmostEqual(move.foreign_rate, RATE_THURSDAY, places=4)
+        # ya publicado una vez conserva su tasa y no la busca antes del super: asi llega
+        # sin tasas al cambio de fecha del core, que es lo que se prueba
+        move.action_post()
+        move.button_draft()
+        self._drop_rates()
+        self.company.sudo().fiscalyear_lock_date = FRIDAY
 
-        with self.assertRaises(UserError):
+        # assertRaises (no assertRaisesRegex): solo ese revierte con savepoint
+        with self.assertRaises(UserError) as error:
             move.action_post()
 
+        # cita la fecha ya movida por el core (fin de mes), no la del asiento
+        self.assertRegex(str(error.exception), "2026-03-31|03/31/2026")
         self.assertEqual(move.state, "draft")
 
     # ---- (j): cron
 
     def test_cron_leaves_entry_without_rate_in_draft_and_posts_the_rest(self):
         self._patch_cron()
+        # tasa manual: se publica con ella aunque la compania no tenga ninguna
+        good = self._entry(
+            FRIDAY,
+            auto_post="at_date",
+            manually_set_rate=True,
+            foreign_rate=RATE_FRIDAY,
+            foreign_inverse_rate=1 / RATE_FRIDAY,
+        )
+        self._drop_rates()
         bad = self._entry(SATURDAY, auto_post="at_date")
-        good = self._entry(FRIDAY, auto_post="at_date")
 
         self.env["account.move"]._autopost_draft_entries()
 
@@ -413,11 +461,13 @@ class TestEntryDeferredRate(TransactionCase):
     # ---- onchange de fecha
 
     def test_date_onchange_warns_only_when_rate_is_missing(self):
+        self._drop_rates()
         move = self.env["account.move"].new(
             {"move_type": "entry", "journal_id": self.journal.id, "date": SATURDAY}
         )
         result = move._onchange_date_rate_warning()
         self.assertIn("warning", result)
 
+        set_rate(self.env, self.usd, FRIDAY, self.company, RATE_FRIDAY)
         move.date = FRIDAY
         self.assertIsNone(move._onchange_date_rate_warning())

@@ -197,17 +197,42 @@ class TestImportInvoiceCurrencyRate(ImportInvoiceRateCase):
 
     # -- registered rates --------------------------------------------------
 
+    def _drop_rates(self, currency):
+        self.env["res.currency.rate"].search(
+            [("currency_id", "=", currency.id), ("company_id", "=", self.company.id)]
+        ).unlink()
+
+    def test_earlier_rates_are_used(self):
+        """HOLA fork: without a rate on the invoice date, ``compute_rate`` takes
+        the last earlier one, for the alternate and for the invoice currency."""
+        move = self._assert_imported(
+            self._import(
+                [self._row(self.currency_vef, self.day_without_rate)], with_rate=False
+            )
+        )
+        self.assertAlmostEqual(move.foreign_rate, USD_RATE, places=4)
+
+        self._drop_rates(self.currency_eur)
+        set_rate(self.env, self.currency_eur, date(2026, 1, 1), self.company, 380.0)
+        move = self._assert_imported(
+            self._import(
+                [self._row(self.currency_eur, self.day, price=1000.0)], with_rate=False
+            )
+        )
+        self.assertAlmostEqual(move.invoice_currency_rate, 1 / 380.0, places=12)
+
     def test_missing_alternate_rate_blocks(self):
-        """No USD rate on the invoice date: the import stops."""
+        """No USD rate at all: the import stops."""
+        self._drop_rates(self.currency_usd)
         result = self._import(
             [self._row(self.currency_vef, self.day_without_rate)], with_rate=False
         )
         self._assert_blocked(result, "USD")
 
     def test_missing_invoice_currency_rate_blocks(self):
-        """A EUR invoice whose date has a USD rate but no EUR rate: core would
-        silently take the last earlier EUR rate."""
-        set_rate(self.env, self.currency_eur, date(2026, 1, 1), self.company, 380.0)
+        """A EUR invoice in a company with a USD rate but no EUR rate at all:
+        core would silently take 1."""
+        self._drop_rates(self.currency_eur)
         result = self._import(
             [self._row(self.currency_eur, self.day, price=1000.0)], with_rate=False
         )
