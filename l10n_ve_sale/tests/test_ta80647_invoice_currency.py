@@ -363,6 +363,8 @@ class TestTa80647InvoiceCurrency(TransactionCase):
     def test_13_small_price_keeps_precision(self):
         """Un precio unitario pequeno no debe colapsar al convertir: se
         redondea a la precision de "Product Price", no a la de la moneda."""
+        # Este caso requiere precisión mayor a la del precio fiscal.
+        self.env.ref("product.decimal_price").digits = 6
         precision = self.env["decimal.precision"].precision_get("Product Price")
         self.assertGreater(precision, 2)
 
@@ -418,6 +420,8 @@ class TestTa80647InvoiceCurrency(TransactionCase):
         if "pricelist_id" not in self.env["account.move"]._fields:
             self.skipTest("account_invoice_pricelist no esta instalado")
 
+        self.env.ref("product.decimal_price").digits = 6
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 6
         order, invoice = self._so_and_invoice(price_unit=3140.2772)
         self.assertEqual(invoice.currency_id, self.usd)
 

@@ -11,7 +11,13 @@ class ResCurrencyRate(models.Model):
     _inherit = "res.currency.rate"
 
     @api.model
-    def compute_rate(self, foreign_currency_id, rate_date, raise_if_not_found=True):
+    def compute_rate(
+        self,
+        foreign_currency_id,
+        rate_date,
+        raise_if_not_found=True,
+        use_last_rate=False,
+    ):
         """
         Compute the rate and inverse rate for the given currency and date.
 
@@ -39,6 +45,10 @@ class ResCurrencyRate(models.Model):
             returning {}. Defaults to True: every search that finds no rate at or
             before rate_date must stop with "no rate assigned". Pass False only from
             a call site that can deliberately work without a rate.
+        use_last_rate : bool
+            Upstream contract: never fall back to a rate dated after rate_date. The fork's
+            default already uses the latest rate at or before rate_date, so this flag only
+            disables the "oldest later rate" fallback (step 2 below).
 
         La búsqueda replica a `res.currency._get_rates` de Odoo:
 
@@ -87,10 +97,10 @@ class ResCurrencyRate(models.Model):
 
         rate = self.env["res.currency.rate"]
         # 1. la más reciente en o antes de rate_date; 2. si no hay, la más antigua
-        for extra_domain, order in (
-            ([("name", "<=", rate_date)], "name DESC"),
-            ([], "name ASC"),
-        ):
+        searches = [([("name", "<=", rate_date)], "name DESC")]
+        if not use_last_rate:
+            searches.append(([], "name ASC"))
+        for extra_domain, order in searches:
             for company_id in company_ids:
                 rate = self.env["res.currency.rate"].search(
                     domain + extra_domain + [("company_id", "=", company_id)],
