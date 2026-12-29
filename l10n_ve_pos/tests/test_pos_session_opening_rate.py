@@ -132,11 +132,30 @@ class TestPosSessionOpeningRate(TzBoundaryMixin, TransactionCase):
             self.assertAlmostEqual(self.config.foreign_rate, 40.5, places=4)
             self.assertAlmostEqual(self._served_usd_rate(), 1 / 40.5, places=12)
 
-    def test_register_does_not_open_without_the_rate_of_the_day(self):
+    def test_register_opens_with_earlier_rate_when_no_rate_exists_for_today(self):
+        # The generic fork lookup allows the latest earlier rate. A downstream
+        # daily-rate policy (e.g. HOLA's BCV provider) can still refuse opening.
         with freeze_time(DAY_2_UTC):
             session = self._new_session()
-            with self.assertRaisesRegex(UserError, "no USD rate"):
+            self.assertEqual(
+                session.check_opening_rate(self._loaded_rates(USD_PER_VEF_INVERSE)),
+                {"status": "ok"},
+            )
+            session.set_opening_control(0, "")
+            self.assertEqual(session.state, "opened")
+            self.assertEqual(session.foreign_rate_date, DAY_2)
+            self.assertAlmostEqual(self.config.foreign_rate, USD_PER_VEF_INVERSE)
+
+    def test_register_does_not_open_without_any_usable_rate(self):
+        self.env["res.currency.rate"].search([
+            ("currency_id", "=", self.currency_usd.id),
+            ("company_id", "in", (self.company | self.company.root_id).ids),
+        ]).unlink()
+        with freeze_time(DAY_2_UTC):
+            session = self._new_session()
+            with self.assertRaises(UserError) as error:
                 session.set_opening_control(0, "")
+            self.assertIn("no USD rate", str(error.exception))
             self.assertEqual(
                 session.check_opening_rate(self._loaded_rates(USD_PER_VEF_INVERSE))[
                     "status"
