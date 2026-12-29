@@ -18,6 +18,12 @@
         "views/res_partner.xml",
         "views/res_config_settings.xml",
     ],
+    "assets": {
+        "web.assets_backend": ["l10n_ve_contact/static/src/fields/**/*"],
+        # POS opens the same contact form in a dialog.
+        "point_of_sale._assets_pos": ["l10n_ve_contact/static/src/fields/**/*"],
+        "web.assets_unit_tests": ["l10n_ve_contact/static/tests/unit/**/*"],
+    },
     "images": ["static/description/icon.png"],
     "application": True,
 }
