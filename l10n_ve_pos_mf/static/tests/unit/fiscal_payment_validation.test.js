@@ -129,6 +129,20 @@ beforeEach(() => {
 });
 
 describe("l10n_ve_pos_mf la venta sigue si la máquina fiscal falla", () => {
+    test("el driver recibe dos decimales sin redondear la línea de venta", async () => {
+        allowTranslations();
+        const { store, printed } = makeStore();
+        store._convertOrderForDriver = PosStore.prototype._convertOrderForDriver;
+        Object.assign(store.currency, { rounding: 0.001, decimal_places: 3 });
+        const order = makeOrder([[BS_CASH, 100]]);
+        order.lines[0].price_unit = 12.347;
+
+        expect((await store.pushToMF(order)).valid).toBe(true);
+        expect(printed.length).toBe(1);
+        expect(printed[0].lines[0].price_unit).toBe(12.35);
+        expect(order.lines[0].price_unit).toBe(12.347);
+    });
+
     test("una falla de la máquina deja la orden pendiente y se sincroniza", async () => {
         allowTranslations();
         const failure = { success: false, printed: false, error: "FACTURA ANULADA" };

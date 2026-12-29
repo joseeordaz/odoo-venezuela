@@ -784,28 +784,6 @@ msgstr "la máquina fiscal no lo emitió, y el pedido conserva el número fiscal
 
 #. module: l10n_ve_pos_mf
 #. odoo-python
-#: code:addons/l10n_ve_pos_mf/models/decimal_precision.py:0
-msgid "Fiscal price precision"
-msgstr "Precisión del precio fiscal"
-
-#. module: l10n_ve_pos_mf
-#. odoo-python
-#: code:addons/l10n_ve_pos_mf/models/decimal_precision.py:0
-msgid ""
-"Fiscal documents only accept %(fiscal_digits)s decimals in the unit price. "
-"With %(digits)s decimals in %(precision)s, the amounts in Odoo may not match "
-"the fiscal document.\n"
-"\n"
-"The change will be recorded in the history of this precision."
-msgstr ""
-"Los documentos fiscales solo admiten %(fiscal_digits)s decimales en el precio "
-"unitario. Con %(digits)s decimales en %(precision)s, los montos de Odoo "
-"pueden no cuadrar con el documento fiscal.\n"
-"\n"
-"El cambio quedará registrado en el historial de esta precisión."
-
-#. module: l10n_ve_pos_mf
-#. odoo-python
 #: code:addons/l10n_ve_pos_mf/models/pos_order.py:0
 msgid "Fiscal print verified by the PoS with the fiscal printer, but not applied: the fiscal printer reported number %(number)s (fiscal printer %(serial)s). %(reason)s The order stays to verify until a PoS manager resolves it from the order. Reading of the fiscal printer before the print: last number %(last)s, fiscal printer %(before_serial)s, Z counter %(closures)s."
 msgstr "Impresión fiscal verificada por el PdV con la máquina fiscal, pero no aplicada: la máquina fiscal informó el número %(number)s (máquina fiscal %(serial)s). %(reason)s El pedido sigue por verificar hasta que un gerente del PdV lo resuelva desde el pedido. Lectura de la máquina fiscal antes de la impresión: último número %(last)s, máquina fiscal %(before_serial)s, contador Z %(closures)s."

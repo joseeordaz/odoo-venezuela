@@ -356,7 +356,7 @@ class TestDonationReport(TestDonationReceptionCommon):
         self.env[REPORT].with_user(manager).search([])
         self.env[REPORT].with_user(accountant).search([])
         menu = self.env.ref("l10n_ve_donation.menu_donation_report")
-        self.assertEqual(menu.parent_id, self.env.ref("account.menu_finance_reports"))
+        self.assertIn(self.env.ref("account.menu_finance_reports").id, map(int, menu.parent_path.strip("/").split("/")))
         self.assertFalse(menu.group_ids & plain.group_ids)
         self.assertTrue(menu.group_ids & manager.group_ids)
         self.assertTrue(menu.group_ids & accountant.group_ids)

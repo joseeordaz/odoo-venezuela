@@ -1013,7 +1013,7 @@ patch(PosStore.prototype, {
    */
   _applyDiscount(unitPrice, percent) {
     const value = Number(unitPrice || 0) * (1 - Number(percent || 0) / 100);
-    return round_pr(value, this.currency?.rounding || 0.01);
+    return round_pr(value, 0.01);
   },
 
   /**
