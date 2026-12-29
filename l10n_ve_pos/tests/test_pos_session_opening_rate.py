@@ -247,6 +247,15 @@ class TestPosSessionOpeningRate(TzBoundaryMixin, TransactionCase):
         self.assertEqual(session.move_id.date, DAY_2)
         self.assertAlmostEqual(session.move_id.foreign_rate, USD_PER_VEF_INVERSE, places=4)
 
+        with freeze_time(DAY_2_UTC), patch.object(
+            CorePosSession, "_create_account_move", fake_create_account_move
+        ):
+            self.config.update({"foreign_rate": 0, "foreign_inverse_rate": 0})
+            session._create_account_move()
+        self.assertEqual(session.move_id.date, DAY_2)
+        self.assertAlmostEqual(session.move_id.foreign_rate, DAY_2_RATE, places=4)
+        self.assertAlmostEqual(session.move_id.foreign_inverse_rate, 1 / DAY_2_RATE, places=6)
+
     def test_check_opening_rate_ignores_malformed_input(self):
         with freeze_time(DAY_1_UTC):
             session = self._new_session()

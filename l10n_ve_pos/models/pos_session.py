@@ -1277,12 +1277,15 @@ class PosSession(models.Model):
             balancing_account, amount_to_balance, bank_payment_method_diffs
         )
         account_move = self.move_id
-        account_move.write(
-            {
-                "foreign_rate": self.config_id.foreign_rate,
-                "foreign_inverse_rate": self.config_id.foreign_inverse_rate,
-            }
-        )
+        config = self.config_id
+        # A missing register quote must not erase the move's accounting-date rate.
+        if config.foreign_rate > 0 and config.foreign_inverse_rate > 0:
+            account_move.write(
+                {
+                    "foreign_rate": config.foreign_rate,
+                    "foreign_inverse_rate": config.foreign_inverse_rate,
+                }
+            )
         return res
 
     def _accumulate_amounts(self, data):
