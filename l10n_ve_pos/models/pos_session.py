@@ -80,7 +80,7 @@ class PosSession(models.Model):
             foreign_currency = session.config_id.foreign_currency_id
             if not foreign_currency:
                 continue
-            rate_date = fields.Date.context_today(session)
+            rate_date = session._get_opening_rate_date()
             rate_values = (
                 self.env["res.currency.rate"]
                 .with_company(session.config_id.company_id)
@@ -99,6 +99,9 @@ class PosSession(models.Model):
             session.config_id.invalidate_recordset(
                 ["foreign_rate", "foreign_inverse_rate", "tender_currency_rates"]
             )
+
+    def _get_opening_rate_date(self):
+        return fields.Date.context_today(self)
 
     def check_opening_rate(self, loaded_rates):
         """Compara la tasa que tiene cargada el navegador con la de la sesión.
@@ -124,7 +127,7 @@ class PosSession(models.Model):
             return {
                 "status": "missing",
                 "currency": foreign_currency.name,
-                "date": format_date(self.env, fields.Date.context_today(self)),
+                "date": format_date(self.env, self._get_opening_rate_date()),
             }
         if not isinstance(loaded_rates, dict):
             loaded_rates = {}

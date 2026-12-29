@@ -236,6 +236,23 @@ class TestResPartner(TransactionCase):
         )
         self.assertFalse(partner.prefix_vat)
 
+    def test_company_type_from_form_or_context_is_used_before_validating_rif(self):
+        Partner = self.env["res.partner"]
+        company = Partner.create({"name": "Form Company", "company_type": "company",
+                                  "prefix_vat": "J", "vat": "991627561"})
+        self.assertTrue(company.is_company)
+        default_company = Partner.with_context(default_company_type="company").create(
+            {"name": "Default Company", "vat": "991627562"}
+        )
+        self.assertEqual((default_company.is_company, default_company.prefix_vat), (True, "J"))
+        with self.assertRaises(ValidationError):
+            Partner.create({"name": "Wrong Company", "company_type": "company",
+                            "prefix_vat": "P", "vat": "991627569"})
+
+    def test_company_type_change_and_new_prefix_can_be_saved_together(self):
+        self.partner.write({"company_type": "company", "prefix_vat": "J"})
+        self.assertEqual((self.partner.is_company, self.partner.prefix_vat), (True, "J"))
+
     def test_company_partner_accepts_any_prefix(self):
         # A company can be a legal entity (J) or a sole proprietorship (V).
         partner = self.env.company.partner_id

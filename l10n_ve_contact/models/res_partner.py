@@ -57,6 +57,9 @@ class ResPartner(models.Model):
         is_company of the record that is being created, not the context."""
         prefix_given = "prefix_vat" in values
         values = super()._add_missing_default_values(values)
+        # The ORM checks stored fields before applying the company_type inverse.
+        if values.get("company_type") in ("company", "person"):
+            values = dict(values, is_company=values["company_type"] == "company")
         if not prefix_given and "prefix_vat" in values:
             values["prefix_vat"] = "J" if values.get("is_company") else "V"
         return values
@@ -117,7 +120,8 @@ class ResPartner(models.Model):
         self.ensure_one()
         if self._is_own_company_partner():
             return set()
-        if self.is_company:
+        # On write the inverse may not yet have copied the submitted type to is_company.
+        if self.company_type == "company":
             return {"V", "E", "P"}
         return {"J", "G", "C"}
 
