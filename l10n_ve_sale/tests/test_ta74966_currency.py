@@ -289,6 +289,9 @@ class TestTa74966Currency(TransactionCase):
         = 0,001134 USD se guardaria como 0,00, y el valor de la orden dejaria
         de coincidir con el de la factura que salga de ella.
         """
+        # La precisión alta es parte del caso, no el valor fiscal instalado.
+        self.env.ref("product.decimal_price").digits = 6
+        self.env.ref("l10n_ve_accountant.alternative_price_product").digits = 6
         precision = self.env["decimal.precision"].precision_get(
             "Foreign Product Price"
         )
