@@ -2,6 +2,7 @@
 """Focused source checks for unavoidable HOLA vendor patches."""
 
 import ast
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -105,6 +106,19 @@ class MinimalPatchStackTest(unittest.TestCase):
                     env = SimpleNamespace(company=company, ref=lambda _: SimpleNamespace(id=2))
                     self.assertIs(namespace[name](SimpleNamespace(env=env)), expected)
 
+    def test_l10n_ve_pos_record_ids_are_not_overwritten_by_another_file(self):
+        ids = []
+        for path in ("l10n_ve_pos/views/pos_order.xml", "l10n_ve_pos/views/pos_order_debit_note.xml"):
+            ids += [node.get("id") for node in ET.fromstring(self.source(path)).iter("record")]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+
+    def test_no_javascript_imports_enterprise_modules(self):
+        # Un import de Enterprise rompe la carga de todo el back office en Community.
+        root = Path(__file__).resolve().parents[1]
+        offenders = [str(path.relative_to(root)) for path in root.glob("*/static/src/**/*.js")
+                     if re.search(r"""from\s+["']@(account_accountant|account_reports|web_enterprise)/""", path.read_text())]
+        self.assertEqual(offenders, [])
+
     def test_invoice_template_local_and_foreign_currency(self):
         data = self.source("l10n_ve_invoice/report/report_invoice_free_form.xml")
         self.assertNotIn("<!DOCTYPE", data.upper())
@@ -117,7 +131,9 @@ class MinimalPatchStackTest(unittest.TestCase):
         foreign_totals = document.find(".//div[@id='total']/t[@t-if]")
         clause = document.find(".//div[@name='coletilla']/span")
         assert clause is not None
-        rate = clause.find(".//t[@t-out='o.company_currency_rate']")
+        rate = clause.find(".//strong/t[@t-options]")
+        rate_symbol = clause.find(".//strong/t[@t-out='o.company_id.currency_id.symbol']")
+        assert rate_symbol is not None
         totals = document.findall(".//div[@id='total']//th[@colspan='2']")
         subtotal = document.find(".//span[@t-out='current_subtotal']")
         rounded_label = root.find(".//template[@id='document_tax_totals_ve']//t[@t-if='has_rounding']/td/span")
@@ -148,8 +164,12 @@ class MinimalPatchStackTest(unittest.TestCase):
                 self.assertIs(qweb(base_vef.get("t-value"), o), not foreign)
                 self.assertIs(qweb(foreign_totals.get("t-if"), o), foreign)
                 self.assertIs(qweb(clause.get("t-if"), o), foreign)
-                self.assertIs(qweb(rate.get("t-options"), o)["display_currency"],
-                              company_currency)
+                o.foreign_currency_id, o.foreign_rate, o.company_currency_rate = o.currency_id, 36.5, 1.0
+                self.assertEqual(qweb(rate.get("t-options"), o)["precision"], 4)
+                self.assertEqual(qweb(rate.get("t-out"), o), 36.5)
+                o.foreign_currency_id = None
+                self.assertEqual(qweb(rate.get("t-out"), o), 1.0)
+                self.assertEqual(qweb(rate_symbol.get("t-out"), o), symbol)
                 self.assertIs(qweb(subtotal.get("t-options"), o)["display_currency"],
                               o.currency_id)
                 self.assertEqual(qweb(label.get("t-out"), o), symbol)
