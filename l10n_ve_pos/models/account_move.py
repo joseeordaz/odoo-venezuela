@@ -9,13 +9,14 @@ class AccountMove(models.Model):
         """
         Validate if the journal entry is linked to a POS session that is still opened
         """
-        pos_session_opened = self.env["pos.session"].search(
+        # sudo: this is only a guard, and accountants without POS rights must pass through it.
+        pos_session_opened = self.env["pos.session"].sudo().search(
             [("state", "=", "opened"), ("company_id", "=", self.env.company.id)]
         )
         for pos_session in pos_session_opened:
             all_related_moves = pos_session._get_related_account_moves()
             if (
-                self.id in all_related_moves.mapped(lambda x: x.id)
+                set(self.ids) & set(all_related_moves.ids)
                 and not self.env.company.pos_move_to_draft
             ):
                 raise UserError(
