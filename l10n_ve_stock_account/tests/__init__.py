@@ -13,3 +13,4 @@ from . import test_transfer_ids_group
 from . import test_picking_location
 from . import test_install_on_existing_pickings
 from . import test_guide_number_view
+from . import test_copy_bill_without_stock_rights

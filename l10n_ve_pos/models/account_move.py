@@ -27,3 +27,11 @@ class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
     pos_order_line_ids = fields.Many2many("pos.order.line")
+
+    def copy_data(self, default=None):
+        """An empty POS link must not be written: that alone needs POS rights to duplicate a bill."""
+        vals_list = super().copy_data(default)
+        for line, vals in zip(self, vals_list):
+            if not line.sudo().pos_order_line_ids:
+                vals.pop("pos_order_line_ids", None)
+        return vals_list
