@@ -17,7 +17,7 @@ El sistema DEBE (MUST) proveer el modelo `transfer.reason` con las razones carga
 
 ### Requirement: Razones de traslado permitidas según la operación
 
-El campo `allowed_reason_ids` de `stock.picking` (`_compute_allowed_reason_ids`) DEBE (MUST) limitar las razones seleccionables según la operación: salida con venta ofrece `sale` (asignada por defecto solo si el traslado aún no tiene razón) y `export`, o solo `self_consumption` si es donación; una salida del punto de venta (con `pos_order_id` o `pos_session_id`, campos que solo se leen si `point_of_sale` está instalado, vía `_is_point_of_sale_picking`) se trata como salida con venta aunque no tenga `sale_id`, y como el punto de venta asigna esos campos después de crear el traslado, el cómputo depende de ellos cuando existen; salida sin venta ofrece `self_consumption`, `other_causes`, `repair_improvement` y `external_storage`; interno ofrece `consignment`, `transfer` y `other_causes`, forzando `consignment` y `is_consignment_readonly` cuando el almacén del destino es de consignación; si el destino no es de consignación y el traslado no tiene una razón permitida, se asigna la razón interna por defecto de la compañía (`internal_transfer_reason_id`) o, si no hay, `transfer`, nunca `consignment` por posición. Si la razón asignada no está entre las permitidas, se reemplaza por la primera permitida. Cuando no se calculó ninguna razón permitida —caso de las entradas (`incoming`) y de cualquier otro código de operación— el campo DEBE (MUST) quedar con TODAS las razones del catálogo, no vacío.
+El campo `allowed_reason_ids` de `stock.picking` (`_compute_allowed_reason_ids`) DEBE (MUST) limitar las razones seleccionables según la operación: salida con venta ofrece `sale` (asignada por defecto solo si el traslado aún no tiene razón) y `export`, o solo `self_consumption` si es donación; una salida del punto de venta (con `pos_order_id` o `pos_session_id`, campos que solo se leen si `point_of_sale` está instalado, vía `_is_point_of_sale_picking`) se trata como salida con venta aunque no tenga `sale_id`, y como el punto de venta asigna esos campos después de crear el traslado, el cómputo depende de ellos cuando existen; salida sin venta ofrece `self_consumption`, `other_causes`, `repair_improvement` y `external_storage`; interno ofrece `consignment`, `transfer` y `other_causes`, forzando `consignment` y `is_consignment_readonly` cuando el almacén del destino es de consignación; si el destino no es de consignación y el traslado no tiene una razón permitida, se asigna la razón interna por defecto de la compañía (`internal_transfer_reason_id`) o, si no hay, `transfer`, nunca `consignment` por posición. Un traslado con `is_return` DEBE (MUST) tener siempre `other_causes` entre las razones permitidas cuando la lista no está vacía (no se fuerza: el usuario puede cambiar el motivo y la razón elegida se conserva); el cómputo depende también de `is_return`. Si la razón asignada no está entre las permitidas, se reemplaza por la primera permitida. Cuando no se calculó ninguna razón permitida —caso de las entradas (`incoming`) y de cualquier otro código de operación— el campo DEBE (MUST) quedar con TODAS las razones del catálogo, no vacío.
 
 #### Scenario: Despacho de una venta
 
@@ -39,6 +39,11 @@ El campo `allowed_reason_ids` de `stock.picking` (`_compute_allowed_reason_ids`)
 - **WHEN** un traslado interno, creado a mano o como paso 2 o 3 de una recepción, no tiene razón, la compañía no tiene razón interna por defecto y el destino no es de consignación
 - **THEN** la razón queda en traslado entre almacenes (`transfer`) y el traslado no se marca como consignación
 
+#### Scenario: Devolución a proveedor
+
+- **WHEN** el traslado de salida es una devolución (`is_return`)
+- **THEN** `allowed_reason_ids` incluye `other_causes` además de las razones de una salida sin venta, y el motivo elegido por el usuario (p. ej. autoconsumo) se conserva
+
 #### Scenario: Recepción de mercancía
 
 - **WHEN** el traslado es de entrada (`incoming`)
@@ -55,7 +60,7 @@ La constraint `_check_transfer_reason_required` DEBE (MUST) impedir guardar un t
 
 ### Requirement: Determinación de guía de despacho
 
-El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) DEBE (MUST) quedar en `False` cuando el documento de la venta es `invoice`, en `True` cuando es `dispatch_guide`, y en `True` cuando la razón de traslado es consignación u otras causas; además, al seleccionar la razón `self_consumption` el flag DEBE (MUST) apagarse (`_compute_show_other_causes_transfer_reason`).
+El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) DEBE (MUST) quedar en `False` cuando el documento de la venta es `invoice`, en `True` cuando es `dispatch_guide`, y en `True` cuando la razón de traslado es consignación u otras causas, salvo en las devoluciones (`is_return`), a proveedor o de cliente, que NO DEBEN (MUST NOT) ser guía de despacho ni consumir número `GUIDE` —se validan sin guía—, aunque lleven «Otras causas»; fuera de las devoluciones, «Otras causas» sí es guía. Además, al seleccionar la razón `self_consumption` el flag DEBE (MUST) apagarse (`_compute_show_other_causes_transfer_reason`).
 
 #### Scenario: Venta con documento guía de despacho
 
@@ -66,6 +71,38 @@ El campo `is_dispatch_guide` de `stock.picking` (`_compute_is_dispatch_guide`) D
 
 - **WHEN** se asigna la razón con código `self_consumption`
 - **THEN** `is_dispatch_guide` queda en `False`
+
+#### Scenario: Devolución de cliente con Otras causas
+
+- **WHEN** una devolución de cliente (entrada) toma el motivo `other_causes`
+- **THEN** `is_dispatch_guide` queda en `False` y no se consume `guide_number`
+
+#### Scenario: Devolución a proveedor con Otras causas
+
+- **WHEN** una devolución a proveedor (salida) toma el motivo `other_causes`
+- **THEN** `is_dispatch_guide` queda en `True`
+
+### Requirement: Motivo Otras causas en la guía impresa
+
+La guía de despacho impresa (`report/dispatch_guide_template.xml`) DEBE (MUST), cuando `transfer_reason_id.code` es `other_causes` y `other_causes_transfer_reason` tiene texto, imprimir el nombre del motivo seguido de `: <texto>` (p. ej. «Otras causas: Devolución»); con cualquier otro motivo, o sin texto, imprime solo el nombre.
+
+#### Scenario: Guía de una devolución
+
+- **WHEN** se imprime la guía de una devolución a proveedor con motivo «Otras causas» y texto «Devolución»
+- **THEN** el Motivo de traslado dice «Otras causas: Devolución»
+
+#### Scenario: Guía con otro motivo
+
+- **WHEN** se imprime la guía con un motivo distinto de `other_causes`
+- **THEN** el Motivo de traslado muestra solo el nombre del motivo
+
+### Requirement: Aviso del número de guía
+
+El aviso «se generará el número de secuencia de la guía de despacho» DEBE (MUST) verse solo cuando el traslado es guía de despacho (`is_dispatch_guide`) y no está hecho ni cancelado; NO DEBE (MUST NOT) verse en recepciones ni en devoluciones. Se muestra como banner del formulario (el `confirm` fijo de los botones de validar de `l10n_ve_stock` se quita porque no puede ser condicional).
+
+### Requirement: Etiqueta de la guía de una devolución a proveedor
+
+La guía impresa de una devolución a proveedor (`is_return` y `operation_code = outgoing`) DEBE (MUST) rotular al tercero como «Proveedor:»; en cualquier otra guía, «Cliente:».
 
 ### Requirement: Numeración de la guía de despacho por secuencia
 
@@ -97,7 +134,7 @@ Cada cliente (`res.partner`) DEBE (MUST) tener un `default_document` (`dispatch_
 
 ### Requirement: Estado de facturación de la guía
 
-El campo `state_guide_dispatch` de `stock.picking` DEBE (MUST) iniciar en `to_invoice`, pasar a `invoiced` cuando se genera una factura o nota desde el traslado (`create_invoice`, `create_bill`, `create_customer_credit`, `create_vendor_credit`, `create_multi_invoice`), y pasar a `emited` al validar un traslado interno con razón `transfer` (traslado entre almacenes) en `button_validate`, escribiéndolo antes de delegar en `super()`, es decir sin exigir que la validación llegue a completarse. La opción `invoiced_partial` ("Partially Invoiced") DEBE (MUST) existir en la selección aunque ningún flujo del módulo la asigne.
+El campo `state_guide_dispatch` de `stock.picking` DEBE (MUST) iniciar en `to_invoice`, pasar a `invoiced` cuando se genera una factura o nota desde el traslado (`create_invoice`, `create_bill`, `create_customer_credit`, `create_vendor_credit`, `create_multi_invoice`), y pasar a `emited` al validar un traslado interno con razón `transfer` (traslado entre almacenes) en `button_validate`, escribiéndolo antes de delegar en `super()`, es decir sin exigir que la validación llegue a completarse. La opción `invoiced_partial` ("Partially Invoiced") DEBE (MUST) asignarse solo al revertir una factura de la guía (cancelarla o eliminarla) cuando la guía conserva otra factura de cliente activa creada desde ella; ningún flujo de creación la asigna.
 
 #### Scenario: Facturación de la guía
 
@@ -112,11 +149,16 @@ El campo `state_guide_dispatch` de `stock.picking` DEBE (MUST) iniciar en `to_in
 #### Scenario: Facturación parcial
 
 - **WHEN** solo se factura parte de las cantidades de una guía
-- **THEN** el estado no pasa a `invoiced_partial`: queda en `invoiced` porque ningún método asigna ese valor
+- **THEN** el estado no pasa a `invoiced_partial`: queda en `invoiced` porque ningún método de creación asigna ese valor
+
+#### Scenario: Se cancela una de dos facturas activas de la guía
+
+- **WHEN** la guía tiene dos facturas de cliente activas creadas desde ella y se cancela una
+- **THEN** su `state_guide_dispatch` pasa a `invoiced_partial`
 
 ### Requirement: Factura de cliente desde el traslado de salida
 
-El método `create_invoice` DEBE (MUST) crear, para traslados de salida, una factura `out_invoice` en el diario de clientes configurado en la compañía (`customer_journal_id`, con error si falta), con líneas construidas desde los movimientos (`_get_invoice_lines_for_invoice`): precio e impuestos de la línea de venta si existe (cantidad = `qty_delivered`), o precio de lista e impuesto de venta de la compañía en su defecto, exigiendo cuenta de ingreso en el producto o su categoría; la factura queda vinculada por `transfer_ids`/`picking_ids` con `from_picking = True`, hereda la lista de precios de la venta, y la orden de venta se marca facturada. El método DEBE (MUST) retornar dentro del propio bucle de traslados, por lo que sobre un recordset de varios traslados solo factura el primero, aunque el `transfer_ids` de la factura creada apunte a todos los traslados de `self`; si el primer traslado no es de salida devuelve un `account.move` vacío. `_update_order_sale_invoiced` DEBE (MUST) además incrementar el `qty_invoiced` de cada línea de la orden con su `qty_delivered`, sin descontar lo ya facturado.
+El método `create_invoice` DEBE (MUST) crear, para traslados de salida, una factura `out_invoice` en el diario de clientes configurado en la compañía (`customer_journal_id`, con error si falta), con líneas construidas desde los movimientos (`_get_invoice_lines_for_invoice`): precio e impuestos de la línea de venta si existe (cantidad = `qty_delivered`), o precio de lista e impuesto de venta de la compañía en su defecto, exigiendo cuenta de ingreso en el producto o su categoría; la factura queda vinculada por `transfer_ids`/`picking_ids` con `from_picking = True`, hereda la lista de precios de la venta, y la orden de venta se marca facturada. El método DEBE (MUST) retornar dentro del propio bucle de traslados, por lo que sobre un recordset de varios traslados solo factura el primero, aunque el `transfer_ids` de la factura creada apunte a todos los traslados de `self`; si el primer traslado no es de salida devuelve un `account.move` vacío. `_update_order_sale_invoiced` DEBE (MUST) además incrementar el `qty_invoiced` de cada línea de la orden solo con lo que entregó ese traslado (movimientos `done` del traslado vinculados a la línea, convertidos a la unidad de la línea), no con el `qty_delivered` de toda la orden. La cantidad de cada línea de la factura sigue tomándose de `qty_delivered` de la línea de venta, es decir lo entregado en toda la orden.
 
 #### Scenario: Guía con orden de venta
 
@@ -137,6 +179,61 @@ El método `create_invoice` DEBE (MUST) crear, para traslados de salida, una fac
 
 - **WHEN** un producto del traslado no tiene cuenta de ingreso ni en el producto ni en su categoría
 - **THEN** se lanza un error nombrando el producto
+
+#### Scenario: Orden entregada en dos guías
+
+- **GIVEN** una orden de 22 unidades entregada en una guía de 10 y otra de 12
+- **WHEN** se factura cada guía con `create_invoice`
+- **THEN** el `qty_invoiced` de la línea pasa a 10 y luego a 22
+
+### Requirement: Reversión al cancelar o eliminar la factura de la guía
+
+Al cancelar (`button_cancel`) o eliminar (`unlink`) una factura de cliente creada desde la guía (`from_picking = True` y `move_type = out_invoice`) que no estaba cancelada, el sistema DEBE (MUST), por cada traslado de `transfer_ids`, devolver `state_guide_dispatch` a `to_invoice`, o a `invoiced_partial` si el traslado conserva otra factura de ese tipo activa, y restar del `qty_invoiced` de las líneas de la orden la cantidad que facturó esa factura, acotada a lo que entregó el traslado y no cubre otra factura activa. Las demás guías de la orden NO DEBEN (MUST NOT) verse afectadas. Las facturas sin `from_picking` (como las de `action_create_multi_invoice_for_multi_transfer`), las de proveedor y las notas de crédito NO DEBEN (MUST NOT) revertir nada. `invoice_count` del traslado NO DEBE (MUST NOT) contar facturas canceladas.
+
+#### Scenario: Cancelar la factura de la guía
+
+- **WHEN** se cancela la única factura creada desde la guía, publicada o en borrador
+- **THEN** la guía vuelve a `to_invoice`, el `qty_invoiced` de la orden baja a 0 y se puede volver a facturar la guía
+
+#### Scenario: Eliminar una factura ya cancelada
+
+- **WHEN** se elimina una factura de la guía que ya estaba cancelada
+- **THEN** no se resta de nuevo `qty_invoiced`
+
+#### Scenario: Orden entregada en dos guías
+
+- **GIVEN** una orden de 22 unidades entregada en dos guías (10 y 12), cada una con su factura publicada
+- **WHEN** se cancela la factura de la guía de 10
+- **THEN** el `qty_invoiced` queda en 12, esa guía vuelve a `to_invoice` y la otra sigue en `invoiced`
+
+#### Scenario: Factura o nota de crédito que no se creó desde la guía
+
+- **WHEN** se cancela una factura vinculada a la guía sin `from_picking`, o una nota de crédito que heredó el vínculo
+- **THEN** la guía y el `qty_invoiced` de la orden no cambian
+
+### Requirement: Conteo de facturas sin acceso a contabilidad
+
+`invoice_count` y los campos `show_create_*` que dependen de él se leen siempre en el formulario del traslado, por lo que `invoice_count` DEBE (MUST) calcularse con privilegios del sistema (`compute_sudo`) y NO DEBE (MUST NOT) exigir acceso a `account.move` a quien abre el traslado. Esto NO DEBE (MUST NOT) dar acceso a las facturas mismas.
+
+#### Scenario: Usuario solo de Inventario abre un traslado
+
+- **WHEN** un usuario con Inventario / Usuario y sin acceso a `account.move` abre el formulario de un traslado
+- **THEN** el formulario carga sin error de acceso e `invoice_count` cuenta las facturas no canceladas del traslado
+
+### Requirement: Pasar a borrador una factura cancelada de la guía
+
+Al pasar a borrador (`button_draft`) una factura cancelada creada desde la guía, el sistema DEBE (MUST) volver a marcar la guía como `invoiced` y sumar de nuevo su entrega al `qty_invoiced` de la orden. Si la guía ya tiene otra factura de cliente activa creada desde ella, o si se pasan a borrador a la vez varias facturas canceladas de la misma guía, el sistema DEBE (MUST) bloquear la operación con un error, para que no queden dos facturas activas sobre la misma guía.
+
+#### Scenario: Cancelar, pasar a borrador y publicar
+
+- **WHEN** se cancela la factura de la guía, se pasa a borrador y se publica
+- **THEN** la guía queda en `invoiced` y el `qty_invoiced` de la orden no se duplica
+
+#### Scenario: La guía ya se refacturó
+
+- **GIVEN** la factura A de una guía cancelada y la guía refacturada con la factura B
+- **WHEN** se intenta pasar A a borrador
+- **THEN** se muestra un error, A sigue cancelada y el `qty_invoiced` no cambia
 
 ### Requirement: Factura de proveedor desde la recepción
 
@@ -163,7 +260,7 @@ Cada uno de los métodos `create_customer_credit` y `create_vendor_credit` DEBE 
 
 ### Requirement: Marcado de devoluciones
 
-El wizard `stock.return.picking` DEBE (MUST) marcar con `is_return = True` el traslado generado por `_create_return`, y el campo `type_of_return` del traslado original DEBE (MUST) computarse desde las cantidades devueltas (`qty_return` de `stock.move`): `n/a` sin devoluciones, `total` cuando todas las líneas devolvieron su cantidad completa y `partial` en cualquier otro caso.
+El wizard `stock.return.picking` DEBE (MUST) marcar con `is_return = True` el traslado generado por `_create_return` y asignarle por defecto (`_prepare_picking_default_values`) `transfer_reason_id` = `other_causes` y `other_causes_transfer_reason` = «Devolución» (texto fijo, sin traducir; solo si el motivo existe). Estos valores NO DEBEN (MUST NOT) aplicarse al cambio (exchange), que usa `_prepare_picking_default_values_based_on`. El campo `transfer_reason_id` y el texto son visibles y editables también en las devoluciones de entrada, y el texto es obligatorio con «Otras causas» en salidas y devoluciones. Además, el campo `type_of_return` del traslado original DEBE (MUST) computarse desde las cantidades devueltas (`qty_return` de `stock.move`): `n/a` sin devoluciones, `total` cuando todas las líneas devolvieron su cantidad completa y `partial` en cualquier otro caso.
 
 #### Scenario: Devolución completa
 
@@ -174,6 +271,16 @@ El wizard `stock.return.picking` DEBE (MUST) marcar con `is_return = True` el tr
 
 - **WHEN** se devuelve solo parte de las cantidades
 - **THEN** el traslado original queda con `type_of_return = partial`
+
+#### Scenario: Valores por defecto de la devolución
+
+- **WHEN** se crea una devolución con el asistente
+- **THEN** el nuevo traslado tiene motivo `other_causes` y texto «Devolución», tanto si es a proveedor como de cliente
+
+#### Scenario: Cambio desde una recepción
+
+- **WHEN** se crea un cambio (exchange) desde una recepción
+- **THEN** el traslado del cambio no recibe esos valores por defecto
 
 ### Requirement: Tipo de comprobante ofrecido según operación y devolución
 
@@ -421,3 +528,65 @@ El campo almacenado `qty_invoiced` de `stock.move.line` DEBE (MUST) computarse c
 
 - **WHEN** se publica la factura de una guía ya validada
 - **THEN** `qty_invoiced` de las líneas conserva el valor anterior (típicamente 0) hasta que cambie `product_id` o `picking_id` de la línea
+
+### Requirement: Carga del módulo sin recalcular sus 13 campos pesados de una sola vez
+
+Al cargar este módulo (`-u`/`-i`), el sistema NO DEBE (MUST NOT) encolar para recalcular de una sola
+vez, sobre toda la tabla, ninguno de los 13 campos `store=True` pesados que este módulo declara
+(`stock.move.qty_return`, `sale.order.is_consignation`, los 7 campos propios de `stock.picking` que
+dependen de ellos, `account.move.guide_number` y los 3 de `stock.move.line`). En su lugar, DEBE
+(MUST): crear por SQL, vacías, las columnas de esos 13 campos que aún no existan (antes de que
+`_auto_init` pueda verlas faltantes y encolar el recálculo); hacer, una sola vez por base, un
+catch-up de esos 13 campos mientras ninguna protección está activa todavía, para que el mecanismo
+genérico de recálculo en bloques (`l10n_ve_base`) lo procese en bloques acotados sin ningún
+`cr.commit()`; y, recién después, proteger esos 13 campos (`env.transaction.protected`) para el
+resto de la carga de este módulo, liberando esa protección al terminar — en una migración, al
+finalizar el upgrade; en una instalación nueva, donde los migration scripts de Odoo nunca corren,
+vía `post_init_hook`.
+
+#### Scenario: Primera carga sobre una base con muchos `stock.picking`
+
+- **WHEN** este módulo se instala o actualiza por primera vez sobre una base con cientos de miles de
+  `stock.picking`/`stock.move`
+- **THEN** los 13 campos se recalculan una sola vez, en bloques, sin que el proceso muera por
+  memoria
+
+#### Scenario: Instalación nueva (sin migration scripts)
+
+- **WHEN** el módulo instala desde cero (estado `to install`, no `to upgrade`)
+- **THEN** la protección se libera igual, vía `post_init_hook`, aunque ningún migration script haya
+  corrido
+
+#### Scenario: Carga posterior en el mismo proceso
+
+- **WHEN** otro módulo que también toca `stock.picking` dispara una segunda carga en el mismo
+  proceso, con la bandera de catch-up ya puesta
+- **THEN** no se repite el recálculo masivo; la protección se empuja igual para esa carga
+
+### Requirement: Columnas creadas por SQL conservan el valor por defecto de su campo
+
+Al precrear por SQL una columna de uno de los 13 campos pesados (`MISSING_COLUMNS`), el sistema NO
+DEBE (MUST NOT) aplicarle ningún valor por defecto: se recalcula justo después, así que un `NULL`
+transitorio no sobrevive. Al precrear por SQL una columna de un campo de OTRO modelo que alguno de
+esos 13 cómputos lee directo (`DEPENDENCY_COLUMNS`: `stock.warehouse.is_consignation_warehouse`,
+`sale.order.document`) — necesaria solo por el orden de carga entre modelos, no porque sea pesada —
+el sistema DEBE (MUST) aplicarle el `DEFAULT` propio de su campo y rellenar con él cualquier fila
+existente que quede en `NULL`, porque nada vuelve a recalcular esa columna después. Una columna que
+ya existía (de cualquiera de las dos listas) NO DEBE (MUST NOT) tocarse.
+
+#### Scenario: Columna de un campo pesado, genuinamente nueva
+
+- **WHEN** se crea por SQL una columna de uno de los 13 campos pesados que no existía
+- **THEN** queda vacía (`NULL`) hasta que el catch-up la recalcula en el mismo `_auto_init`
+
+#### Scenario: Columna de dependencia, genuinamente nueva
+
+- **WHEN** se crea por SQL `stock_warehouse.is_consignation_warehouse` o `sale_order.document` y no
+  existía
+- **THEN** la columna queda con el `DEFAULT` de su campo (`false` / `'invoice'`) y toda fila
+  existente que no lo tuviera se rellena con ese valor
+
+#### Scenario: Columna que ya existe
+
+- **WHEN** cualquiera de las columnas de las dos listas ya existe en la base
+- **THEN** no se toca: ni se recrea, ni se le cambia el default, ni se rellena ninguna fila
