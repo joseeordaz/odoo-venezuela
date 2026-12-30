@@ -117,7 +117,9 @@ class MinimalPatchStackTest(unittest.TestCase):
         foreign_totals = document.find(".//div[@id='total']/t[@t-if]")
         clause = document.find(".//div[@name='coletilla']/span")
         assert clause is not None
-        rate = clause.find(".//t[@t-out='o.company_currency_rate']")
+        rate = clause.find(".//strong/t[@t-options]")
+        rate_symbol = clause.find(".//strong/t[@t-out='o.company_id.currency_id.symbol']")
+        assert rate_symbol is not None
         totals = document.findall(".//div[@id='total']//th[@colspan='2']")
         subtotal = document.find(".//span[@t-out='current_subtotal']")
         rounded_label = root.find(".//template[@id='document_tax_totals_ve']//t[@t-if='has_rounding']/td/span")
@@ -148,8 +150,12 @@ class MinimalPatchStackTest(unittest.TestCase):
                 self.assertIs(qweb(base_vef.get("t-value"), o), not foreign)
                 self.assertIs(qweb(foreign_totals.get("t-if"), o), foreign)
                 self.assertIs(qweb(clause.get("t-if"), o), foreign)
-                self.assertIs(qweb(rate.get("t-options"), o)["display_currency"],
-                              company_currency)
+                o.foreign_currency_id, o.foreign_rate, o.company_currency_rate = o.currency_id, 36.5, 1.0
+                self.assertEqual(qweb(rate.get("t-options"), o)["precision"], 4)
+                self.assertEqual(qweb(rate.get("t-out"), o), 36.5)
+                o.foreign_currency_id = None
+                self.assertEqual(qweb(rate.get("t-out"), o), 1.0)
+                self.assertEqual(qweb(rate_symbol.get("t-out"), o), symbol)
                 self.assertIs(qweb(subtotal.get("t-options"), o)["display_currency"],
                               o.currency_id)
                 self.assertEqual(qweb(label.get("t-out"), o), symbol)
