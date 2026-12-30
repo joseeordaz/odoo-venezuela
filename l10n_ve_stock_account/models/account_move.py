@@ -13,11 +13,21 @@ class AccountMove(models.Model):
         "stock.picking",
         string="Transfers",
         groups="stock.group_stock_user",
+        # copy() below carries it: the generic copy reads it as the user, who may lack Inventory.
+        copy=False,
     )
     picking_ids = fields.Many2many("stock.picking", column1='account_move_id', column2= 'stock_picking_id', relation='pickings_invoice_rel')
     from_picking = fields.Boolean(string="From Picking", default=False)
 
     
+
+    def copy(self, default=None):
+        """Duplicate and Reverse keep the transfer link for users without Inventory rights."""
+        new_moves = super().copy(default)
+        if "transfer_ids" not in (default or {}):
+            for old_move, new_move in zip(self, new_moves):
+                new_move.sudo().transfer_ids = old_move.sudo().transfer_ids
+        return new_moves
 
     @api.depends("picking_ids")
     def _compute_guide_number(self):
