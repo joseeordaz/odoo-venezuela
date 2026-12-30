@@ -956,12 +956,13 @@ class AccountMoveRetention(models.Model):
         self.ensure_one()
 
         partial = self.env["account.partial.reconcile"].browse(partial_id)
-        partial_move_id = next((m for m in (partial.credit_move_id.move_id, partial.debit_move_id.move_id) if m.origin_payment_id or m.origin_payment_advanced_payment_id), None)
+        def payment_of(move):
+            # origin_payment_advanced_payment_id belongs to l10n_ve_igtf, which may not be installed.
+            if "origin_payment_advanced_payment_id" in move._fields:
+                return move.origin_payment_id or move.origin_payment_advanced_payment_id
+            return move.origin_payment_id
 
-        payment_id = False
-        if partial_move_id:
-            payment_id = partial_move_id.origin_payment_id or partial_move_id.origin_payment_advanced_payment_id
-      
+        payment_id = payment_of(partial.credit_move_id.move_id) or payment_of(partial.debit_move_id.move_id)
         if payment_id and payment_id.is_retention:
             raise UserError(_(
                 "You cannot unreconcile a payment that is linked to a retention. "
