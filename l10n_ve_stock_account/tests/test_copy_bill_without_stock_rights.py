@@ -84,6 +84,16 @@ class TestCopyBillWithoutStockRights(TransactionCase):
         duplicate = self._as_accountant(self.bill).copy()
         self.assertEqual(duplicate.sudo().transfer_ids, self.picking)
 
+    def test_reverse_and_create_keeps_the_transfer_link(self):
+        """That button builds the corrected bill with copy_data() and create(), not copy()."""
+        self.accountant.group_ids = [Command.link(self.env.ref("stock.group_stock_user").id)]
+        wizard = self._as_accountant(self.env["account.move.reversal"]).with_context(
+            active_model="account.move", active_ids=self.bill.ids
+        ).create({"journal_id": self.bill.journal_id.id})
+        corrected = self.env["account.move"].browse(wizard.modify_moves()["res_id"])
+        self.assertEqual(corrected.move_type, "in_invoice")
+        self.assertEqual(corrected.sudo().transfer_ids, self.picking)
+
     def test_reverse_keeps_the_transfer_link(self):
         refund = self._as_accountant(self.bill)._reverse_moves(
             [{"invoice_date": "2026-01-16", "ref": "SUP-COPY-NC"}]
