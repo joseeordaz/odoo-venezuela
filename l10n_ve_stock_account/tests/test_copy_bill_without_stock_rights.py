@@ -47,12 +47,45 @@ class TestCopyBillWithoutStockRights(TransactionCase):
         self.bill.transfer_ids = self.picking
         self.bill.action_post()
 
+    def _as_accountant(self, records):
+        # Without this the setup's cache answers the reads the user is not allowed to make.
+        self.env.invalidate_all()
+        return records.with_user(self.accountant)
+
+    def test_unreconcile_with_exchange_difference(self):
+        """Odoo reverses the exchange entry with copy(), as the accountant."""
+        if "taxpayer_type" in self.env.company._fields:
+            # A special taxpayer must type the printed bolivar totals; not what this tests.
+            self.env.company.taxpayer_type = "ordinary"
+        currency = self.env["res.currency"].create({"name": "TXD", "symbol": "TXD"})
+        for date, rate in (("2026-01-15", 0.5), ("2026-02-15", 0.25)):
+            self.env["res.currency.rate"].create(
+                {
+                    "currency_id": currency.id,
+                    "company_id": self.env.company.id,
+                    "name": date,
+                    "rate": rate,
+                }
+            )
+        bill = self.bill.copy({"currency_id": currency.id, "ref": "SUP-FX"})
+        bill.invoice_date = "2026-01-15"
+        bill.action_post()
+        self.env["account.payment.register"].with_context(
+            active_model="account.move", active_ids=bill.ids
+        ).create({"payment_date": "2026-02-15"})._create_payments()
+        payable = bill.line_ids.filtered(
+            lambda line: line.account_id.account_type == "liability_payable"
+        )
+        self.assertTrue(payable.matched_debit_ids.exchange_move_id)
+        self._as_accountant(payable).remove_move_reconcile()
+        self.assertFalse(payable.matched_debit_ids)
+
     def test_duplicate_keeps_the_transfer_link(self):
-        duplicate = self.bill.with_user(self.accountant).copy()
+        duplicate = self._as_accountant(self.bill).copy()
         self.assertEqual(duplicate.sudo().transfer_ids, self.picking)
 
     def test_reverse_keeps_the_transfer_link(self):
-        refund = self.bill.with_user(self.accountant)._reverse_moves(
+        refund = self._as_accountant(self.bill)._reverse_moves(
             [{"invoice_date": "2026-01-16", "ref": "SUP-COPY-NC"}]
         )
         self.assertEqual(refund.move_type, "in_refund")
