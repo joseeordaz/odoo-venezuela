@@ -2,6 +2,7 @@
 """Focused source checks for unavoidable HOLA vendor patches."""
 
 import ast
+import re
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -110,6 +111,13 @@ class MinimalPatchStackTest(unittest.TestCase):
         for path in ("l10n_ve_pos/views/pos_order.xml", "l10n_ve_pos/views/pos_order_debit_note.xml"):
             ids += [node.get("id") for node in ET.fromstring(self.source(path)).iter("record")]
         self.assertEqual(len(ids), len(set(ids)), ids)
+
+    def test_no_javascript_imports_enterprise_modules(self):
+        # Un import de Enterprise rompe la carga de todo el back office en Community.
+        root = Path(__file__).resolve().parents[1]
+        offenders = [str(path.relative_to(root)) for path in root.glob("*/static/src/**/*.js")
+                     if re.search(r"""from\s+["']@(account_accountant|account_reports|web_enterprise)/""", path.read_text())]
+        self.assertEqual(offenders, [])
 
     def test_invoice_template_local_and_foreign_currency(self):
         data = self.source("l10n_ve_invoice/report/report_invoice_free_form.xml")
