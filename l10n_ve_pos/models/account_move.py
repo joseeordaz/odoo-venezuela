@@ -1,4 +1,4 @@
-from odoo import fields, models, _
+from odoo import Command, _, fields, models
 from odoo.exceptions import UserError
 
 
@@ -26,12 +26,14 @@ class AccountMove(models.Model):
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
-    pos_order_line_ids = fields.Many2many("pos.order.line")
+    # copy_data() below carries it: the generic copy reads it as the user, who may lack POS rights.
+    pos_order_line_ids = fields.Many2many("pos.order.line", copy=False)
 
     def copy_data(self, default=None):
-        """An empty POS link must not be written: that alone needs POS rights to duplicate a bill."""
+        """Duplicate and Reverse work on a bill without POS rights; POS invoices keep their link."""
         vals_list = super().copy_data(default)
         for line, vals in zip(self, vals_list):
-            if not line.sudo().pos_order_line_ids:
-                vals.pop("pos_order_line_ids", None)
+            linked = line.sudo().pos_order_line_ids
+            if linked and "pos_order_line_ids" not in (default or {}):
+                vals["pos_order_line_ids"] = [Command.set(linked.ids)]
         return vals_list
