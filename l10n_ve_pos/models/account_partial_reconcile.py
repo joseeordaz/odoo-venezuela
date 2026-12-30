@@ -9,7 +9,8 @@ class AccountPartialReconcile(models.Model):
     def unlink_reconcile(self):
         if self.env.company.pos_unreconcile_moves:
             return True
-        session_ids = self.env["pos.session"].search([("state", "=", "opened")])
+        # sudo: this is only a guard, and accountants without POS rights must pass through it.
+        session_ids = self.env["pos.session"].sudo().search([("state", "=", "opened")])
         for record in self:
             invoice_ids = session_ids.order_ids.account_move
             for move in (record.debit_move_id + record.credit_move_id):
