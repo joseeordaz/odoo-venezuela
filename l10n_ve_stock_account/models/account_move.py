@@ -29,6 +29,15 @@ class AccountMove(models.Model):
                 new_move.sudo().transfer_ids = old_move.sudo().transfer_ids
         return new_moves
 
+    def copy_data(self, default=None):
+        """«Reverse and create invoice» uses copy_data() and create(), not copy()."""
+        vals_list = super().copy_data(default)
+        if self.env.user.has_group("stock.group_stock_user"):
+            for move, vals in zip(self, vals_list):
+                if move.transfer_ids and "transfer_ids" not in (default or {}):
+                    vals["transfer_ids"] = [Command.set(move.transfer_ids.ids)]
+        return vals_list
+
     @api.depends("picking_ids")
     def _compute_guide_number(self):
         for record in self:
