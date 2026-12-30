@@ -105,6 +105,12 @@ class MinimalPatchStackTest(unittest.TestCase):
                     env = SimpleNamespace(company=company, ref=lambda _: SimpleNamespace(id=2))
                     self.assertIs(namespace[name](SimpleNamespace(env=env)), expected)
 
+    def test_l10n_ve_pos_record_ids_are_not_overwritten_by_another_file(self):
+        ids = []
+        for path in ("l10n_ve_pos/views/pos_order.xml", "l10n_ve_pos/views/pos_order_debit_note.xml"):
+            ids += [node.get("id") for node in ET.fromstring(self.source(path)).iter("record")]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+
     def test_invoice_template_local_and_foreign_currency(self):
         data = self.source("l10n_ve_invoice/report/report_invoice_free_form.xml")
         self.assertNotIn("<!DOCTYPE", data.upper())

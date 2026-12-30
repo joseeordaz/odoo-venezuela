@@ -1,5 +1,6 @@
 <odoo>
-    <record id="view_pos_pos_form" model="ir.ui.view">
+    <!-- Id propio: con "view_pos_pos_form" pisaba la vista de views/pos_order.xml. -->
+    <record id="view_pos_pos_form_debit_note" model="ir.ui.view">
         <field name="name">pos.order.form.debit.note</field>
         <field name="model">pos.order</field>
         <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
