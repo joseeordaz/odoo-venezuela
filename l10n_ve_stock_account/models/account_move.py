@@ -56,10 +56,11 @@ class AccountMove(models.Model):
         subtracts quantities they never added.
         """
         self.ensure_one()
+        # "transfer_ids" last: it is Inventory only, and accounting cancels bills and payments.
         return bool(
-            self.transfer_ids
-            and self.from_picking
+            self.from_picking
             and self.move_type == "out_invoice"
+            and self.transfer_ids
         )
 
     def _get_picking_revert_data(self):

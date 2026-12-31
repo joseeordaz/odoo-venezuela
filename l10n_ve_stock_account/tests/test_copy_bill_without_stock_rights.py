@@ -80,6 +80,13 @@ class TestCopyBillWithoutStockRights(TransactionCase):
         self._as_accountant(payable).remove_move_reconcile()
         self.assertFalse(payable.matched_debit_ids)
 
+    def test_cancel_without_stock_rights(self):
+        """Cancelling a bill or a manual payment entry never needs the transfers."""
+        bill = self._as_accountant(self.bill)
+        bill.button_draft()
+        bill.button_cancel()
+        self.assertEqual(bill.state, "cancel")
+
     def test_duplicate_keeps_the_transfer_link(self):
         duplicate = self._as_accountant(self.bill).copy()
         self.assertEqual(duplicate.sudo().transfer_ids, self.picking)
