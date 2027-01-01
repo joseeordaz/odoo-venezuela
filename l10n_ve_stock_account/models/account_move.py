@@ -13,11 +13,30 @@ class AccountMove(models.Model):
         "stock.picking",
         string="Transfers",
         groups="stock.group_stock_user",
+        # copy() below carries it: the generic copy reads it as the user, who may lack Inventory.
+        copy=False,
     )
     picking_ids = fields.Many2many("stock.picking", column1='account_move_id', column2= 'stock_picking_id', relation='pickings_invoice_rel')
     from_picking = fields.Boolean(string="From Picking", default=False)
 
     
+
+    def copy(self, default=None):
+        """Duplicate and Reverse keep the transfer link for users without Inventory rights."""
+        new_moves = super().copy(default)
+        if "transfer_ids" not in (default or {}):
+            for old_move, new_move in zip(self, new_moves):
+                new_move.sudo().transfer_ids = old_move.sudo().transfer_ids
+        return new_moves
+
+    def copy_data(self, default=None):
+        """«Reverse and create invoice» uses copy_data() and create(), not copy()."""
+        vals_list = super().copy_data(default)
+        if self.env.user.has_group("stock.group_stock_user"):
+            for move, vals in zip(self, vals_list):
+                if move.transfer_ids and "transfer_ids" not in (default or {}):
+                    vals["transfer_ids"] = [Command.set(move.transfer_ids.ids)]
+        return vals_list
 
     @api.depends("picking_ids")
     def _compute_guide_number(self):
@@ -37,10 +56,11 @@ class AccountMove(models.Model):
         subtracts quantities they never added.
         """
         self.ensure_one()
+        # "transfer_ids" last: it is Inventory only, and accounting cancels bills and payments.
         return bool(
-            self.transfer_ids
-            and self.from_picking
+            self.from_picking
             and self.move_type == "out_invoice"
+            and self.transfer_ids
         )
 
     def _get_picking_revert_data(self):

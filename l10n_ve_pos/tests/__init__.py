@@ -34,3 +34,4 @@ from . import test_migration_pos_orden_cuadrada
 from . import test_pos_order_inverse_rate
 from . import test_pos_debit_note
 from . import test_pos_debit_note_tour
+from . import test_vendor_bill_without_pos_rights
